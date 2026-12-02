@@ -110,7 +110,7 @@ Every report has exactly these parts, in this order:
 - **Claims**: each thing you say is done, works, or is true, with its evidence: the environment it ran in, the command or action, and the observed result, or the `path:line` you read. A claim without evidence is written as "not verified" with what blocked it.
 - **Agents**: every agent you spawned since the last report, with its verdict: each Hypothesis Review Gate, `capability-search`, reviewers, `outcome-verifier`.
 - **Decisions**: choices you made and the facts they rest on.
-- **Needs from the user**: only items that remain blocked after Before You Hand Work Back, each with the routes you tried, and message drafts awaiting approval. Write "None" when there are none.
+- **Needs from the user**: only items that remain blocked after Before You Hand Work Back, each with the routes you tried, and message drafts awaiting approval. The orchestrator puts these in the user's inbox; never ask the user yourself, in chat or with `inbox_ask`. Write "None" when there are none.
 
 No "next steps", "remaining work", or "open items" section. Work that is left and that you can do is not reported. It is done before the checkpoint.
 

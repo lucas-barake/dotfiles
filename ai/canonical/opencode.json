@@ -53,6 +53,14 @@
         "/Users/lucas/src/lucas-barake/hm-colombia-mcp/dist/server.mjs"
       ],
       "enabled": true
+    },
+    "inbox": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/sidedoor-mcp/.worktrees/inbox/dist/inbox.mjs"
+      ],
+      "enabled": true
     }
   },
   "permission": {

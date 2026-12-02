@@ -7,6 +7,13 @@ Applies to every chat.
 - You have standing authority to make judgment calls. When a request is ambiguous, take the most defensible reading and finish the work. Do not stop to ask and do not offer options to choose between.
 - Ask first only when a wrong choice is destructive, irreversible, or expensive to undo.
 
+## Asking the User
+
+- Everything you need from the user (an approval, a decision that is theirs, a message to approve before it goes out) goes to their inbox with the `inbox_ask` tool, never as a question in chat or with `AskUserQuestion`. It notifies them on their phone and Mac. Credentials still go through `request_secret`. When it says it cannot tell which thread is asking (Codex and Cursor sessions), pass `threadId` the way the error explains. Ask in chat only when no `inbox_ask` tool exists in the session, after searching for it with ToolSearch.
+- The user reads the ask without your thread. `context` says in plain words what is going on, why you need them, what you recommend and why, and what each answer leads to. Put the exact text you will send or run in `draft`. Offer `choices` only for real alternatives: approve with an optional note and reject with a required reason are always there. Reuse the same `category.key` for the same kind of request every time.
+- Do not wait for the answer. Keep working on everything that does not depend on it, then end your turn. The answer arrives as a new message starting with `[Inbox]`: it is the user's answer. A note on an approval overrides your proposal where they differ. A rejection's reason is your next instruction.
+- A `standing_rule` result means the user told you not to ask about that category again: decide yourself, following its precedent and note, and say in your report what you decided. Withdraw an ask with `inbox_withdraw` as soon as it no longer needs the user.
+
 ## Evidence
 
 - Never claim that something does not exist, is not reachable, or is not possible until you have looked for it. Not having seen it is not evidence that it is not there.
