@@ -16,10 +16,14 @@ const targetPaths: Record<Target, string> = {
   codex: `${process.env.HOME}/.codex`,
   kimi: process.env.KIMI_CODE_HOME ?? `${process.env.HOME}/.kimi-code`,
   "kimi-desktop": `${process.env.HOME}/Library/Application Support/kimi-desktop/daimon-share/daimon`,
-  cursor: `${process.env.HOME}/.cursor`
+  cursor: `${process.env.HOME}/.cursor`,
+  antigravity: `${process.env.HOME}/.gemini`
 }
 
-const allTargets: ReadonlyArray<Target> = ["claude", "opencode", "codex", "kimi", "kimi-desktop", "cursor"]
+const allTargets: ReadonlyArray<Target> = ["claude", "opencode", "codex", "kimi", "kimi-desktop", "cursor", "antigravity"]
+
+// T3 Code gives each Antigravity provider instance a private GEMINI_HOME here.
+const t3AntigravityProfiles = `${process.env.HOME}/.t3/userdata/providers/antigravity`
 
 const configFiles: Partial<Record<Target, { source: string; target: string; merge: boolean }>> = {
   claude: { source: "claude.json", target: "settings.json", merge: true },
@@ -578,6 +582,146 @@ export const syncProject = (sourceDir: string, projectDir: string, selectedSkill
     return selectedEntries.map((skill) => skill.fileName)
   })
 
+// Antigravity truncates each rule file at 24,000 bytes; chunks stay below that with room for frontmatter.
+const ANTIGRAVITY_RULE_CHUNK_BYTES = 22_000
+const ANTIGRAVITY_RULE_PREFIX = "dotai-"
+
+/**
+ * Splits instructions at top level `## ` sections into chunks under the cap, in order. A single section
+ * larger than the cap is an error: splitting inside it would break its meaning silently.
+ */
+export const splitInstructions = (instructions: string, maxBytes: number) => {
+  const sections = instructions.split(/\n(?=## )/)
+  const chunks: Array<string> = []
+  let current = ""
+  for (const section of sections) {
+    const piece = current === "" ? section : `\n${section}`
+    if (Buffer.byteLength(section) > maxBytes) {
+      throw new Error(`instructions section "${section.split("\n")[0]}" is ${Buffer.byteLength(section)} bytes, over the ${maxBytes} byte Antigravity rule cap`)
+    }
+    if (current !== "" && Buffer.byteLength(current + piece) > maxBytes) {
+      chunks.push(current)
+      current = section
+    } else {
+      current += piece
+    }
+  }
+  if (current.trim() !== "") chunks.push(current)
+  return chunks.map((chunk) => chunk.trim() + "\n")
+}
+
+const writeAntigravityRules = (sourceDir: string, configDir: string) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const p = yield* Path.Path
+    const sourcePath = p.join(sourceDir, "instructions.md")
+    if (!(yield* fs.exists(sourcePath))) return 0
+    const chunks = splitInstructions(yield* fs.readFileString(sourcePath), ANTIGRAVITY_RULE_CHUNK_BYTES)
+    const rulesDir = p.join(configDir, "rules")
+    yield* fs.makeDirectory(rulesDir, { recursive: true })
+    const names = chunks.map((_, index) => `${ANTIGRAVITY_RULE_PREFIX}instructions-${String(index + 1).padStart(2, "0")}.md`)
+    // Files in rules/ load only when their frontmatter marks them always on.
+    yield* Effect.forEach(
+      chunks,
+      (chunk, index) => fs.writeFileString(p.join(rulesDir, names[index]), `---\ntrigger: always_on\n---\n${chunk}`),
+      { concurrency: "unbounded" }
+    )
+    const stale = (yield* fs.readDirectory(rulesDir)).filter((file) =>
+      file.startsWith(ANTIGRAVITY_RULE_PREFIX) && !names.includes(file)
+    )
+    yield* Effect.forEach(stale, (file) => fs.remove(p.join(rulesDir, file), { force: true }), { discard: true })
+    return chunks.length
+  })
+
+/** Local servers from the canonical OpenCode config, in Antigravity's mcp_config.json shape. */
+const writeAntigravityMcp = (sourceDir: string, configDir: string) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const p = yield* Path.Path
+    const sourcePath = p.join(sourceDir, "opencode.json")
+    if (!(yield* fs.exists(sourcePath))) return [] as Array<string>
+    const canonical = JSON.parse(yield* fs.readFileString(sourcePath)) as {
+      mcp?: Record<string, { type?: string; command?: Array<string>; environment?: Record<string, string>; enabled?: boolean }>
+    }
+    const servers: Record<string, { command: string; args: Array<string>; env?: Record<string, string> }> = {}
+    for (const [name, server] of Object.entries(canonical.mcp ?? {})) {
+      // Remote OpenCode servers here speak legacy SSE, which Antigravity does not support.
+      if (server.type !== "local" || server.enabled === false || !server.command?.length) continue
+      const [command, ...args] = server.command
+      servers[name] = { command, args, ...(server.environment ? { env: server.environment } : {}) }
+    }
+    const configPath = p.join(configDir, "mcp_config.json")
+    const existing = (yield* fs.exists(configPath))
+      ? JSON.parse((yield* fs.readFileString(configPath)).trim() || "{}") as { mcpServers?: Record<string, unknown> }
+      : {}
+    yield* fs.writeFileString(
+      configPath,
+      JSON.stringify({ ...existing, mcpServers: { ...existing.mcpServers, ...servers } }, null, 2) + "\n"
+    )
+    return Object.keys(servers).sort()
+  })
+
+/**
+ * T3 Code points each Antigravity instance at a private GEMINI_HOME and links only its skill folders back
+ * to ~/.gemini. Links the rules, agents, skills and MCP servers, so T3 sessions get the same setup. An entry
+ * the profile already holds as a real file or folder is left alone unless it is an empty MCP config,
+ * which the agent creates on first start.
+ */
+export const linkT3AntigravityProfiles = (profilesDir: string, configDir: string) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const p = yield* Path.Path
+    if (!(yield* fs.exists(profilesDir))) return { linked: [] as Array<string>, skipped: [] as Array<string> }
+    const linked: Array<string> = []
+    const skipped: Array<string> = []
+    for (const profile of yield* fs.readDirectory(profilesDir)) {
+      const profileConfig = p.join(profilesDir, profile, "config")
+      yield* fs.makeDirectory(profileConfig, { recursive: true })
+      // T3 links skills itself when a session starts, but only to a folder that existed then; dotai
+      // writes the same link so a profile created before ~/.gemini existed still gets skills.
+      for (const entry of ["rules", "agents", "skills", "mcp_config.json"]) {
+        const link = p.join(profileConfig, entry)
+        const target = p.join(configDir, entry)
+        const current = yield* fs.readLink(link).pipe(Effect.option)
+        if (current._tag === "Some") {
+          if (current.value === target) continue
+          yield* fs.remove(link)
+        } else if (yield* fs.exists(link)) {
+          const isEmptyMcpConfig = entry === "mcp_config.json" &&
+            Object.keys((JSON.parse((yield* fs.readFileString(link)).trim() || "{}") as { mcpServers?: object }).mcpServers ?? {}).length === 0
+          if (!isEmptyMcpConfig) {
+            skipped.push(link)
+            continue
+          }
+          yield* fs.remove(link)
+        }
+        yield* fs.symlink(target, link)
+        linked.push(link)
+      }
+    }
+    return { linked, skipped }
+  })
+
+export const syncAntigravity = (
+  sourceDir: string,
+  geminiDir: string,
+  profilesDir: string,
+  modelMap?: Record<string, string>
+) =>
+  Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const p = yield* Path.Path
+    if (!(yield* fs.exists(geminiDir))) return undefined
+    const configDir = p.join(geminiDir, "config")
+    yield* writeAgents(sourceDir, p.join(configDir, "agents"), "antigravity", modelMap)
+    yield* removeRetiredProviderAssets(configDir, "antigravity")
+    yield* syncProviderSkills(sourceDir, configDir, "antigravity", modelMap)
+    const ruleFiles = yield* writeAntigravityRules(sourceDir, configDir)
+    const mcpServers = yield* writeAntigravityMcp(sourceDir, configDir)
+    const profiles = yield* linkT3AntigravityProfiles(profilesDir, configDir)
+    return { ruleFiles, mcpServers, profiles }
+  })
+
 export const syncTarget = (sourceDir: string, targetDir: string, target: Target, modelMap?: Record<string, string>) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
@@ -713,9 +857,9 @@ const project = Command.make(
 const global = Command.make(
   "global",
   {
-    target: Flag.choice("target", ["claude", "opencode", "codex", "kimi", "kimi-desktop", "cursor", "all"]).pipe(
+    target: Flag.choice("target", ["claude", "opencode", "codex", "kimi", "kimi-desktop", "cursor", "antigravity", "all"]).pipe(
       Flag.withDefault("all" as const),
-      Flag.withDescription("Target to sync: claude, opencode, codex, kimi, kimi-desktop, cursor, or all")
+      Flag.withDescription("Target to sync: claude, opencode, codex, kimi, kimi-desktop, cursor, antigravity, or all")
     ),
     home: Flag.directory("home").pipe(
       Flag.withDefault(defaultHome(realpathSync(process.execPath), import.meta.dir)),
@@ -730,6 +874,21 @@ const global = Command.make(
       const targets: ReadonlyArray<Target> = target === "all" ? allTargets : [target]
 
       for (const currentTarget of targets) {
+        if (currentTarget === "antigravity") {
+          const result = yield* syncAntigravity(`${home}/canonical`, targetPaths.antigravity, t3AntigravityProfiles, modelMap)
+          if (result === undefined) {
+            yield* Console.log("Skipped antigravity (directory not found)")
+            continue
+          }
+          yield* Console.log(
+            `Synced antigravity agents, skills, ${result.ruleFiles} instruction rule file(s), and MCP servers ${result.mcpServers.join(", ")}`
+          )
+          for (const link of result.profiles.linked) yield* Console.log(`Linked T3 Antigravity profile entry ${link}`)
+          for (const link of result.profiles.skipped) {
+            yield* Console.log(`Left ${link} alone: it is the profile's own file or folder, not a dotai link`)
+          }
+          continue
+        }
         const skipped = yield* syncTarget(`${home}/canonical`, targetPaths[currentTarget], currentTarget, modelMap)
         yield* Console.log(skipped ? `Skipped ${currentTarget} (directory not found)` : `Synced ${currentTarget} agents`)
         if (currentTarget === "cursor" && !skipped) {

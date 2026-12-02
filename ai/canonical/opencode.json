@@ -5,6 +5,54 @@
       "type": "remote",
       "url": "https://mcp.linear.app/sse",
       "oauth": {}
+    },
+    "teams": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/sidedoor-mcp/dist/teams.mjs"
+      ],
+      "enabled": true
+    },
+    "outlook": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/sidedoor-mcp/dist/outlook.mjs"
+      ],
+      "enabled": true
+    },
+    "whatsapp": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/sidedoor-mcp/dist/whatsapp.mjs"
+      ],
+      "enabled": true
+    },
+    "jira": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/sidedoor-mcp/dist/jira.mjs"
+      ],
+      "enabled": true
+    },
+    "hex": {
+      "type": "local",
+      "command": [
+        "/Applications/Hex.app/Contents/MacOS/hex",
+        "mcp"
+      ],
+      "enabled": true
+    },
+    "hm-colombia": {
+      "type": "local",
+      "command": [
+        "/opt/homebrew/bin/node",
+        "/Users/lucas/src/lucas-barake/hm-colombia-mcp/dist/server.mjs"
+      ],
+      "enabled": true
     }
   },
   "permission": {

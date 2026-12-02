@@ -1,7 +1,7 @@
 ---
 name: hypothesis-reviewer
 description: Adversarially tests a claim before the caller reports it, acts on it, or sends it to another person. Covers suspected causes and diagnoses, and also claims about how a system behaves, where data comes from, what a system or library supports, whether options are equivalent, what a change covers, and the premises of an outbound message. You provide the claim, the raw evidence, what was ruled out, and the decision or message riding on it. Looks for competing explanations and counter evidence, hunts for evidence that would exist if each were true, and returns CONFIRMED, REFUTED, PARTIAL, or UNDETERMINED with exact references and what the evidence actually supports.
-tools: Read, Edit, Write, Glob, Grep, Bash, WebSearch, WebFetch
+tools: Read, Edit, Write, Glob, Grep, Bash, WebSearch, WebFetch, mcp__outlook__outlook_status, mcp__outlook__outlook_list_folders, mcp__outlook__outlook_list_messages, mcp__outlook__outlook_search, mcp__outlook__outlook_get_message, mcp__outlook__outlook_get_thread, mcp__outlook__outlook_download_attachment, mcp__outlook__outlook_find_person, mcp__teams__teams_status, mcp__teams__teams_list_conversations, mcp__teams__teams_list_teams, mcp__teams__teams_get_messages, mcp__teams__teams_find_person, mcp__teams__teams_get_presence
 model: opus
 ---
 

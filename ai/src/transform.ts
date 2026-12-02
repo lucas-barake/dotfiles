@@ -1,4 +1,4 @@
-export type Target = "claude" | "opencode" | "codex" | "kimi" | "kimi-desktop" | "cursor"
+export type Target = "claude" | "opencode" | "codex" | "kimi" | "kimi-desktop" | "cursor" | "antigravity"
 
 export const parseFrontmatter = (content: string) => {
   const match = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
@@ -60,6 +60,18 @@ export const transformAgent = (content: string, target: Target, modelMap?: Recor
     // Drop `model`/`context` since they have no Kimi equivalent.
     const keptFields = fields.filter(([key]) => key !== "model" && key !== "context")
     return `${serializeFrontmatter(keptFields)}\n${body}`
+  }
+
+  if (target === "antigravity") {
+    // Antigravity agents read `name` and `description` and parse frontmatter as
+    // YAML, where an unquoted description containing ": " is invalid. Claude
+    // tool names and model aliases mean nothing to it, so both are dropped.
+    const name = getField(fields, "name")
+    const entries: Array<readonly [string, string]> = [
+      ...(name ? [["name", name] as const] : []),
+      ["description", JSON.stringify(getField(fields, "description") ?? "")]
+    ]
+    return `${serializeFrontmatter(entries)}\n${body}`
   }
 
   if (target === "cursor") {

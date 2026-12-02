@@ -8,6 +8,8 @@ import {
   run,
   scanModels,
   syncConfig,
+  splitInstructions,
+  syncAntigravity,
   syncCursorWorkspace,
   syncProject,
   syncTarget
@@ -38,9 +40,11 @@ Write output to \`./.context/plans/output.md\`.
 const makeMemoryFs = (
   files: Record<string, string>,
   dirs: ReadonlyArray<string> = [],
-  failingWrites: ReadonlySet<string> = new Set()
+  failingWrites: ReadonlySet<string> = new Set(),
+  initialLinks: Record<string, string> = {}
 ) => {
   const dirSet = new Set(dirs)
+  const links = new Map(Object.entries(initialLinks))
   const written = new Map<string, string>()
   const removed = new Set<string>()
   const hasImplicitEntry = (path: string) => {
@@ -70,6 +74,7 @@ const makeMemoryFs = (
       return Effect.void
     },
     exists: (path: string) => {
+      if (links.has(path)) return Effect.succeed(true)
       const exists = ((path in files) || written.has(path) || dirSet.has(path) || hasImplicitEntry(path)) && !removed.has(path)
       return Effect.succeed(exists)
     },
@@ -90,10 +95,20 @@ const makeMemoryFs = (
     remove: (path: string) => {
       removed.add(path)
       written.delete(path)
+      links.delete(path)
+      return Effect.void
+    },
+    readLink: (path: string) => {
+      const target = links.get(path)
+      return target === undefined ? Effect.fail(new Error(`not a link: ${path}`) as any) : Effect.succeed(target)
+    },
+    symlink: (target: string, path: string) => {
+      links.set(path, target)
+      removed.delete(path)
       return Effect.void
     }
   })
-  return { layer, written, removed }
+  return { layer, written, removed, links }
 }
 
 describe("transformAgent", () => {
@@ -828,4 +843,86 @@ describe("defaultHome", () => {
   it("resolves from the compiled binary location", () => {
     expect(defaultHome("/Users/x/dotfiles/ai/bin/dotai", "/$bunfs/root/src")).toBe("/Users/x/dotfiles/ai")
   })
+})
+
+describe("antigravity", () => {
+  const instructions = (sections: number, sectionBytes: number) =>
+    "# Working Agreement\n\nApplies to every chat.\n\n" +
+    Array.from({ length: sections }, (_, i) => `## Section ${i + 1}\n\n${"x".repeat(sectionBytes)}\n`).join("\n")
+
+  it("splits instructions at sections into chunks under the cap, losing nothing", () => {
+    const source = instructions(6, 9_000)
+    const chunks = splitInstructions(source, 22_000)
+    expect(chunks.length).toBe(3)
+    for (const chunk of chunks) expect(Buffer.byteLength(chunk)).toBeLessThan(22_000)
+    expect(chunks[0].startsWith("# Working Agreement")).toBe(true)
+    expect(chunks.join("\n").replace(/\s+/g, "")).toBe(source.replace(/\s+/g, ""))
+  })
+
+  it("refuses a single section larger than the cap", () => {
+    expect(() => splitInstructions(instructions(1, 30_000), 22_000)).toThrow(/Section 1/)
+  })
+
+  it.effect("writes always-on rules, quoted agents, skills and local MCP servers, keeping other servers", () =>
+    Effect.gen(function*() {
+      const { layer: fsLayer, written, removed } = makeMemoryFs({
+        "/src/agents/code-tracer.md": "---\nname: code-tracer\ndescription: Traces code. Use when: a module\ntools: Read, Grep\nmodel: opus\n---\nYou trace code.\n",
+        "/src/global-skills/ship.md": sampleSkill,
+        "/src/instructions.md": instructions(4, 9_000),
+        "/src/opencode.json": JSON.stringify({
+          mcp: {
+            linear: { type: "remote", url: "https://mcp.linear.app/sse" },
+            teams: { type: "local", command: ["/usr/bin/node", "/x/teams.mjs"], enabled: true },
+            off: { type: "local", command: ["/bin/off"], enabled: false }
+          }
+        }),
+        "/gemini/config/mcp_config.json": JSON.stringify({ mcpServers: { mine: { command: "/bin/mine" } } }),
+        "/gemini/config/rules/dotai-instructions-09.md": "stale chunk",
+        "/gemini/config/rules/own.md": "user rule"
+      }, ["/gemini", "/profiles"])
+
+      const result = yield* syncAntigravity("/src", "/gemini", "/profiles").pipe(Effect.provide(Layer.mergeAll(fsLayer, Path.layer)))
+
+      expect(result?.ruleFiles).toBe(2)
+      expect(written.get("/gemini/config/rules/dotai-instructions-01.md")?.startsWith("---\ntrigger: always_on\n---\n# Working Agreement")).toBe(true)
+      expect(written.get("/gemini/config/rules/dotai-instructions-02.md")).toContain("## Section 3")
+      expect(removed.has("/gemini/config/rules/dotai-instructions-09.md")).toBe(true)
+      expect(removed.has("/gemini/config/rules/own.md")).toBe(false)
+      expect(written.get("/gemini/config/agents/code-tracer.md")).toBe(
+        '---\nname: code-tracer\ndescription: "Traces code. Use when: a module"\n---\nYou trace code.\n'
+      )
+      expect(written.get("/gemini/config/skills/ship/SKILL.md")).not.toContain("model:")
+      expect(JSON.parse(written.get("/gemini/config/mcp_config.json")!)).toEqual({
+        mcpServers: { mine: { command: "/bin/mine" }, teams: { command: "/usr/bin/node", args: ["/x/teams.mjs"] } }
+      })
+    }))
+
+  it.effect("links T3 Code's private Antigravity profiles to the shared config, leaving the profile's own content alone", () =>
+    Effect.gen(function*() {
+      const { layer: fsLayer, links } = makeMemoryFs({
+        "/src/agents/code-tracer.md": sampleAgent,
+        "/src/opencode.json": "{}",
+        "/profiles/a/config/mcp_config.json": "",
+        "/profiles/b/config/mcp_config.json": JSON.stringify({ mcpServers: { own: { command: "/bin/own" } } }),
+        "/profiles/b/config/rules/own.md": "profile rule"
+      }, ["/gemini", "/profiles"], new Set(), { "/profiles/b/config/agents": "/elsewhere" })
+
+      const result = yield* syncAntigravity("/src", "/gemini", "/profiles").pipe(Effect.provide(Layer.mergeAll(fsLayer, Path.layer)))
+
+      for (const entry of ["rules", "agents", "skills", "mcp_config.json"]) {
+        expect(links.get(`/profiles/a/config/${entry}`)).toBe(`/gemini/config/${entry}`)
+      }
+      expect(links.get("/profiles/b/config/agents")).toBe("/gemini/config/agents")
+      expect(links.has("/profiles/b/config/mcp_config.json")).toBe(false)
+      expect(links.has("/profiles/b/config/rules")).toBe(false)
+      expect(result?.profiles.skipped.sort()).toEqual(["/profiles/b/config/mcp_config.json", "/profiles/b/config/rules"])
+    }))
+
+  it.effect("skips Antigravity when ~/.gemini does not exist", () =>
+    Effect.gen(function*() {
+      const { layer: fsLayer, written } = makeMemoryFs({ "/src/agents/code-tracer.md": sampleAgent })
+      const result = yield* syncAntigravity("/src", "/gemini", "/profiles").pipe(Effect.provide(Layer.mergeAll(fsLayer, Path.layer)))
+      expect(result).toBeUndefined()
+      expect(written.size).toBe(0)
+    }))
 })
