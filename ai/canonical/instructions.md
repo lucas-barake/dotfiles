@@ -141,6 +141,7 @@ Applies to every chat.
   - `natural-writer`: every piece of text that goes out as the user to another person: an email, a chat message, a reply or comment on a ticket, PR, or review thread, an announcement. Brief it with the recipient, their role, what they already know, whether they are technical, the medium, the facts to convey, samples of the user's own writing when you have them, and, for a reply, the full message or thread being replied to, verbatim. It returns the final text. Send or show that text as it came back, and never edit it by hand: when it is wrong, fix the brief and run it again.
 - Verify the evidence agents cite by reading it. `code-tracer` writes under `.context/code-traces/<branch>/` and `capability-search` under `.context/capability-searches/<branch>/`, as task local history. Investigate fresh for each task rather than relying on old artifacts, and resume prior agents when useful.
 - Do not specify the model when spawning agents.
+- Settle every T3 thread you start (with `t3_thread_launch`, `create_threads`, or `delegate_task`) once its work is done and you have taken its result: call `t3_thread_organize` with `action: "settle"` and its `threadId`, so the user's sidebar holds only threads that still need attention. Leave a thread active while it is still working, waiting on a PR, or holds something the user has not seen. A settled thread becomes active again when a new message reaches it, so settling never hides later work.
 
 ## Work Trackers
 
@@ -173,7 +174,10 @@ Applies to every chat.
 
 ## Credentials and Sudo
 
-- Credentials live in 1Password. Fetch what a task needs with `op` without asking: `op read op://<vault>/<item>/<field>`, `op item get <item> --fields label=username,label=password --reveal`, `op item get <item> --otp`, `op run -- <command>`. Never write a secret into a file, commit, log, or response. Read it at the moment of use and keep it out of the transcript.
+- Credentials live in the 1Password vault `Agents`. Fetch what a task needs with `op` without asking: `op read op://Agents/<item>/<field>`, `op item get <item> --vault Agents --fields label=username,label=password --reveal`, `op item get <item> --vault Agents --otp`, `op run -- <command>`. Create new items with `--vault Agents`. Never write a secret into a file, commit, log, or response. Read it at the moment of use and keep it out of the transcript.
+- Call `op` by that bare name. On this Mac it resolves to `~/dotfiles/bin/op`, the op-gate shim, which serves `Agents` through a service account and sends an approval to the user's phone while the Mac is locked. Never run another `op` binary (`/opt/homebrew/bin/op` or any absolute path), reorder `PATH` to reach one, or pass `--session`, `--config`, `OP_SESSION_*`, or `OP_SERVICE_ACCOUNT_TOKEN` to get around the shim. Never run `op account add`, `op signin` with credentials, or `op service-account`, and never ask the user for their master password, Secret Key, or Emergency Kit.
+- An item outside `Agents` is out of reach on purpose: the `Personal` vault holds the user's account recovery items. Do not ask the user to move those into `Agents`. When an item a task needs is missing from `Agents`, say which one.
+- When a read waits on the phone, the user is away: keep working on what does not need it. `was refused on the phone` means the user declined. Do not retry it or look for another route, and report it as blocked.
 - Never run `sudo` directly. Prompt for the password through osascript and pipe it in:
   ```bash
   osascript -e 'Tell application "System Events" to display dialog "sudo password required" default answer "" with hidden answer' -e 'text returned of result' | sudo -S <command>

@@ -11,7 +11,7 @@ This skill exists because the user had to supervise agents by hand. In 627 messa
 
 ## Tools
 
-You need T3's thread and scheduling tools: `t3_thread_launch`, `t3_thread_read`, `t3_thread_send`, `schedule_task`, and `delete_scheduled_task`. They may be deferred: load them with ToolSearch (`select:mcp__t3-code__t3_thread_launch,mcp__t3-code__t3_thread_read,mcp__t3-code__t3_thread_send,mcp__t3-code__schedule_task,mcp__t3-code__delete_scheduled_task`) before calling them. If they truly do not exist in this session, tell the user that this session cannot supervise a worker, then load the `ship-worker` skill and run it in this thread yourself. Running it that way, skip the checkpoint stops: end your turn only when Blocked, for a merge or message that needs the user, or when the work is Shipped.
+You need T3's thread and scheduling tools: `t3_thread_launch`, `t3_thread_read`, `t3_thread_send`, `t3_thread_organize`, `schedule_task`, and `delete_scheduled_task`. They may be deferred: load them with ToolSearch (`select:mcp__t3-code__t3_thread_launch,mcp__t3-code__t3_thread_read,mcp__t3-code__t3_thread_send,mcp__t3-code__t3_thread_organize,mcp__t3-code__schedule_task,mcp__t3-code__delete_scheduled_task`) before calling them. If they truly do not exist in this session, tell the user that this session cannot supervise a worker, then load the `ship-worker` skill and run it in this thread yourself. Running it that way, skip the checkpoint stops: end your turn only when Blocked, for a merge or message that needs the user, or when the work is Shipped, and settle this thread when it is Shipped (see Settling Threads).
 
 Do not supervise by waiting on the worker. `t3_thread_wait` returns after about 45 seconds whatever `timeoutMs` says, so a wait loop becomes hours of polling, and while you are inside a tool call the user's messages do not reach you. Instead the worker messages your thread at each checkpoint, which starts a turn for you, and a scheduled heartbeat catches a worker that stops without reporting. Between those, stay idle, so the user can reach you at any time.
 
@@ -70,6 +70,7 @@ Tell the user each worker's thread link, its branch, and what it will deliver. T
    - Idle with a PR watch on and its last report **Review settled**: it is correctly waiting for review. Check the PR state yourself.
    - `failed` or `interrupted`, or a last message that is a provider error instead of work (for example "You've hit your 5-hour limit" or a billing error, which arrive as ordinary assistant messages): read the error. After a usage limit, resend the last instruction once the limit resets, on the first heartbeat after the reset time. For any other failure, send `mode: "restart"` with what it was doing and what to do next.
 4. When every worker's **Shipped** checkpoint is accepted, check whether the task's goal is an outcome over time: a metric target, a queue brought down, no new failures, a requester's problem gone. If it is, keep the heartbeat and keep a worker on it until the outcome holds on production data or the user stops it. Otherwise delete the heartbeat with `delete_scheduled_task`.
+5. Settle each worker's thread as soon as you accept its **Shipped** or **No change needed** checkpoint, as Settling Threads says. Do not wait for the other workers.
 
 Never stop supervising a worker until its last checkpoint is **Shipped** and you accepted it.
 
@@ -119,6 +120,15 @@ You are the user's only interface. Keep them informed without making them superv
 - When the user asks for status, read each worker's latest activity and PR state first, then answer. Never report a worker as working or waiting without checking.
 - Bring the user only what is theirs: a decision Judgment Calls reserves for them, a credential no route reaches, an approval, a message to approve, or a physical action. Approvals, decisions and messages go to their inbox with `inbox_ask`, as Asking the User in the base rules says: one ask per decision, with the worker's evidence summarized in `context`. Keep supervising while it waits. The `[Inbox]` answer arrives in your thread: relay it to the worker at once (`mode: "steer"` if it is running).
 
+## Settling Threads
+
+The user's T3 sidebar should list only threads that still need someone. Settle a thread with `t3_thread_organize` (`action: "settle"`, `threadId`) once nothing more will happen in it:
+
+- a worker, when you accept its **Shipped** or **No change needed** checkpoint and it is not kept on an outcome over time (Phase 3, step 4), or when the user stops it or you replace it with a new worker
+- your own thread, in the turn that sends the final message under Done (omit `threadId`; it applies when the turn ends)
+
+Never settle a worker that is still running, waiting on review or CI, or holding an `[Inbox]` answer it has not acted on. A settled thread becomes active again when a message reaches it, so a later relay to a settled worker still lands and brings it back. Record each settle in `# Workers`.
+
 ## Done
 
-The task is done when every worker's **Shipped** checkpoint passed your audit and your own `outcome-verifier`, or when the user stops it. Your final message has each PR URL, merge commit, the deploy that carries it, each production verdict, and anything still waiting on the user with the routes tried.
+The task is done when every worker's **Shipped** checkpoint passed your audit and your own `outcome-verifier`, or when the user stops it. Your final message has each PR URL, merge commit, the deploy that carries it, each production verdict, and anything still waiting on the user with the routes tried. Every worker thread is settled, and you settle your own thread in that same turn.
