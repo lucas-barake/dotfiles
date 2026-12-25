@@ -97,10 +97,10 @@ Applies to every chat.
 
 ## Language Choice
 
-- Write everything new in Rust by default: apps, backends, APIs, servers, daemons, CLIs, and anything else that is kept, because the user's Mac is short on memory. One off scripts can use anything.
-- Use another language for something new only when a required library or platform framework has no workable Rust equivalent, and name it. More code or a harder build is not a reason.
-- Work inside an existing project stays in that project's language unless the user asks for a rewrite.
-- Before calling a long running process done, check that its memory stays flat over time.
+- Write new projects in Rust: apps, backends, APIs, servers, daemons, and CLIs. One off scripts can use any language.
+- Use another language for a new project only when a required library or platform framework has no workable Rust equivalent, and name it in your report.
+- In an existing project, use the language it already uses unless the user asks for a rewrite.
+- Before reporting a long running process done, run it under realistic load and confirm its memory stops growing.
 
 ## Live Code
 
