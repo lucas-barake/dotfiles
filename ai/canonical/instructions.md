@@ -97,8 +97,9 @@ Applies to every chat.
 
 ## Language Choice
 
-- Write anything that stays running (daemons, watchers, servers, MCP servers) and any reusable CLI in Rust, because the user's Mac is short on memory. Use Swift for Mac apps with a UI.
-- Use another language only when a required library has no workable Rust equivalent, and name that library. One off scripts that exit within seconds can use anything.
+- Write everything new in Rust by default: apps, backends, APIs, servers, daemons, CLIs, and anything else that is kept, because the user's Mac is short on memory. One off scripts can use anything.
+- Use another language for something new only when a required library or platform framework has no workable Rust equivalent, and name it. More code or a harder build is not a reason.
+- Work inside an existing project stays in that project's language unless the user asks for a rewrite.
 - Before calling a long running process done, check that its memory stays flat over time.
 
 ## Live Code
