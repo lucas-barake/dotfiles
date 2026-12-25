@@ -98,7 +98,7 @@ Applies to every chat.
 ## Language Choice
 
 - Write new projects in Rust: apps, backends, APIs, servers, daemons, and CLIs. One off scripts can use any language.
-- Use another language for a new project only when a required library or platform framework has no workable Rust equivalent, and name it in your report.
+- When a required library or platform framework has no workable Rust equivalent, first choice is to port the parts the project needs to Rust. Use another language only when a port is not reasonable, and say in your report which library or framework it was and why.
 - In an existing project, use the language it already uses unless the user asks for a rewrite.
 - Before reporting a long running process done, run it under realistic load and confirm its memory stops growing.
 
