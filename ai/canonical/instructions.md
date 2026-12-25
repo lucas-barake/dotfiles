@@ -95,6 +95,12 @@ Applies to every chat.
 - Never disable, weaken, loosen, or make optional an existing check, validation, test, type rule, or lint rule to make a change land. Fix the change.
 - Assume production data volumes, concurrency, failure rates, and real users, never a local or test environment.
 
+## Language Choice
+
+- Write anything that stays running (daemons, watchers, servers, MCP servers) and any reusable CLI in Rust, because the user's Mac is short on memory. Use Swift for Mac apps with a UI.
+- Use another language only when a required library has no workable Rust equivalent, and name that library. One off scripts that exit within seconds can use anything.
+- Before calling a long running process done, check that its memory stays flat over time.
+
 ## Live Code
 
 - Every line you add runs on a real path when the change merges. No placeholders, stubs, TODOs, or scaffolding for later.
